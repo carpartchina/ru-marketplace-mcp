@@ -1,0 +1,59 @@
+name: Auto-sync upstream
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-sync-upstream-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Merge upstream into main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/Vladimir-Human/ru-marketplace-mcp.git
+          git fetch upstream main
+          UPSTREAM_REF="upstream/main"
+
+          if git merge-base --is-ancestor "$UPSTREAM_REF" HEAD; then
+            echo "Already in sync with upstream; nothing to do."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git merge --no-ff --no-edit "$UPSTREAM_REF"; then
+            git log --oneline -3
+          else
+            echo "::error::Upstream merge conflict. Merge upstream manually into main."
+            git merge --abort
+            exit 1
+          fi
+
+      - name: Push main
+        shell: bash
+        run: |
+          set -euo pipefail
+          after="$(git rev-parse HEAD)"
+          before="$(git rev-parse origin/main)"
+          if [ "$after" != "$before" ]; then
+            git push origin HEAD:main
+          else
+            echo "No changes to push."
+          fi
